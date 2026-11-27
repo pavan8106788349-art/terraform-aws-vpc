@@ -20,5 +20,6 @@ igw_final_tags = merge(
             Name = "${var.project}-${var.environment}"
         },
         var.igw_tags
-    )    
+    )  
+    az_names = slice(data.aws_availability_zones.available_names, 0,2) 
 }
