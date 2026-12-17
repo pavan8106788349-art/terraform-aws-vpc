@@ -170,8 +170,8 @@ resource "aws_route_table_association" "database" {
 }
 
 resource "aws_db_subnet_group" "roboshop" {
-  name       = "{var.project}-{var.environment}"
-  subnet_ids = aws_subnet.database[*].id
+ name = "${var.project}-${var.environment}"
+ subnet_ids = aws_subnet.database[*].id
 
   tags = merge(
     local.common_tags,
