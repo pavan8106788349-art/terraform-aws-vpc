@@ -1,3 +1,4 @@
+
 resource "aws_vpc" "main" {
   cidr_block           = var.vpc_cidr
   instance_tenancy     = "default"
@@ -7,7 +8,7 @@ resource "aws_vpc" "main" {
 }
 
 resource "aws_internet_gateway" "main" {
-  vpc_id = aws_vpc.main.id # VPC association
+  vpc_id = aws_vpc.main.id
 
   tags = local.igw_final_tags
 }
@@ -22,7 +23,6 @@ resource "aws_subnet" "public" {
 
   tags = merge(
     local.common_tags,
-    # roboshop-dev-public-us-east-1a
     {
       Name = "${var.project}-${var.environment}-public-${local.az_names[count.index]}"
     },
@@ -30,7 +30,7 @@ resource "aws_subnet" "public" {
   )
 }
 
-# private Subnets
+# Private Subnets
 resource "aws_subnet" "private" {
   count             = length(var.private_subnet_cidrs)
   vpc_id            = aws_vpc.main.id
@@ -39,7 +39,6 @@ resource "aws_subnet" "private" {
 
   tags = merge(
     local.common_tags,
-    # roboshop-dev-private-us-east-1a
     {
       Name = "${var.project}-${var.environment}-private-${local.az_names[count.index]}"
     },
@@ -47,7 +46,7 @@ resource "aws_subnet" "private" {
   )
 }
 
-# database Subnets
+# Database Subnets
 resource "aws_subnet" "database" {
   count             = length(var.database_subnet_cidrs)
   vpc_id            = aws_vpc.main.id
@@ -56,7 +55,6 @@ resource "aws_subnet" "database" {
 
   tags = merge(
     local.common_tags,
-    # roboshop-dev-database-us-east-1a
     {
       Name = "${var.project}-${var.environment}-database-${local.az_names[count.index]}"
     },
@@ -64,12 +62,12 @@ resource "aws_subnet" "database" {
   )
 }
 
+# Route Tables
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
 
   tags = merge(
     local.common_tags,
-    # roboshop-dev-public
     {
       Name = "${var.project}-${var.environment}-public"
     },
@@ -82,7 +80,6 @@ resource "aws_route_table" "private" {
 
   tags = merge(
     local.common_tags,
-    # roboshop-dev-private
     {
       Name = "${var.project}-${var.environment}-private"
     },
@@ -95,7 +92,6 @@ resource "aws_route_table" "database" {
 
   tags = merge(
     local.common_tags,
-    # roboshop-dev-database
     {
       Name = "${var.project}-${var.environment}-database"
     },
@@ -103,13 +99,16 @@ resource "aws_route_table" "database" {
   )
 }
 
+# Public Route
 resource "aws_route" "public" {
   route_table_id         = aws_route_table.public.id
   destination_cidr_block = "0.0.0.0/0"
   gateway_id             = aws_internet_gateway.main.id
 }
 
+# Elastic IP for NAT Gateway
 resource "aws_eip" "nat" {
+  count  = var.is_nat_required ? 1 : 0
   domain = "vpc"
 
   tags = merge(
@@ -121,9 +120,11 @@ resource "aws_eip" "nat" {
   )
 }
 
+# NAT Gateway
 resource "aws_nat_gateway" "main" {
-  allocation_id = aws_eip.nat.id
-  subnet_id     = aws_subnet.public[0].id # we are creating this in us-east-1a AZ
+  count         = var.is_nat_required ? 1 : 0
+  allocation_id = aws_eip.nat[0].id
+  subnet_id     = aws_subnet.public[0].id
 
   tags = merge(
     local.common_tags,
@@ -133,24 +134,26 @@ resource "aws_nat_gateway" "main" {
     var.nat_gateway_tags
   )
 
-  # To ensure proper ordering, it is recommended to add an explicit dependency
-  # on the Internet Gateway for the VPC.
   depends_on = [aws_internet_gateway.main]
 }
 
+# Private Route through NAT Gateway
 resource "aws_route" "private" {
+  count                  = var.is_nat_required ? 1 : 0
   route_table_id         = aws_route_table.private.id
   destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.main.id
+  nat_gateway_id         = aws_nat_gateway.main[0].id
 }
 
+# Database Route through NAT Gateway
 resource "aws_route" "database" {
+  count                  = var.is_nat_required ? 1 : 0
   route_table_id         = aws_route_table.database.id
   destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.main.id
+  nat_gateway_id         = aws_nat_gateway.main[0].id
 }
 
-
+# Route Table Associations
 resource "aws_route_table_association" "public" {
   count          = length(var.public_subnet_cidrs)
   subnet_id      = aws_subnet.public[count.index].id
@@ -169,9 +172,10 @@ resource "aws_route_table_association" "database" {
   route_table_id = aws_route_table.database.id
 }
 
+# Database Subnet Group
 resource "aws_db_subnet_group" "roboshop" {
- name = "${var.project}-${var.environment}"
- subnet_ids = aws_subnet.database[*].id
+  name       = "${var.project}-${var.environment}"
+  subnet_ids = aws_subnet.database[*].id
 
   tags = merge(
     local.common_tags,
@@ -179,4 +183,4 @@ resource "aws_db_subnet_group" "roboshop" {
       Name = "${var.project}-${var.environment}"
     }
   )
-}  
+}

@@ -81,3 +81,9 @@ variable "is_peering_required" {
   type    = bool
 
 }
+
+variable "is_nat_required" {
+  description = "Whether to create a NAT Gateway"
+  type        = bool
+  default     = true
+}
